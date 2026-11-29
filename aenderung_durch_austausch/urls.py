@@ -6,7 +6,7 @@ from django.urls import path, include, re_path
 from django.views.generic import TemplateView
 from django.views.static import serve
 
-from apps.blog.views import TagDetailView
+from apps.blog.views import BookmarkListView, TagDetailView
 # Placeholder pillars — pages that are under development.
 # `active_nav` highlights the current pillar in the shared header.
 # `pillar_numeral` / `pillar_title` / `pillar_tagline` / `pillar_points` render the placeholder body.
@@ -65,6 +65,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     re_path(r"^tag/(?P<slug>[-\w]+)/$", TagDetailView.as_view(), name="tag_detail"),
     path("", TemplateView.as_view(template_name="landing.html"), name="landing"),
+    path("merkliste/", BookmarkListView.as_view(), name="bookmarks"),
     path("", include("apps.accounts.urls", namespace="accounts")),
     path("blog/", include("apps.blog.urls", namespace="blog")),
     path("moderation/", include("apps.moderation.urls", namespace="moderation")),

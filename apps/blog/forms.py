@@ -3,7 +3,7 @@ from django import forms
 from django.utils.html import strip_tags
 from django.utils.translation import gettext_lazy as _
 
-from .models import Comment, Topic
+from .models import Comment, Topic, TopicPart
 
 _BODY_ALLOWED_TAGS = [
     'p', 'br',
@@ -25,9 +25,16 @@ _BODY_ALLOWED_ATTRS = {
 
 
 class CommentForm(forms.ModelForm):
+    """A new comment, optionally quoting one topic part or one comment.
+
+    The quote fields are hidden inputs that the "Zitieren" buttons fill in.
+    Only parts and visible comments of `topic` are valid choices, so a
+    reference to another topic fails as an invalid choice.
+    """
+
     class Meta:
         model = Comment
-        fields = ["body"]
+        fields = ["body", "reference_part", "reference_comment", "quoted_text"]
         labels = {
             "body": _("Dein Kommentar"),
         }
@@ -35,7 +42,26 @@ class CommentForm(forms.ModelForm):
             "body": forms.Textarea(
                 attrs={"rows": 3, "placeholder": _("Schreibe einen Kommentar…")}
             ),
+            "reference_part": forms.HiddenInput,
+            "reference_comment": forms.HiddenInput,
+            "quoted_text": forms.HiddenInput,
         }
+
+    def __init__(self, *args, topic, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["reference_part"].queryset = TopicPart.objects.filter(topic=topic)
+        self.fields["reference_comment"].queryset = Comment.objects.visible().filter(topic=topic)
+
+    def clean(self):
+        cleaned = super().clean()
+        part = cleaned.get("reference_part")
+        comment = cleaned.get("reference_comment")
+        if part and comment:
+            raise forms.ValidationError(_("Ein Kommentar kann sich nur auf eine Stelle beziehen."))
+        # A quote without a source can't be linked or checked, so drop it.
+        if not part and not comment:
+            cleaned["quoted_text"] = ""
+        return cleaned
 
 
 class TopicPartCreateForm(forms.Form):

@@ -1,0 +1,10 @@
+{% load i18n %}
+{# Plain form, so the bookmark list works without JavaScript. Expects `kind` and `pk`. #}
+<form method="post" action="{% url 'blog:bookmark_toggle' kind pk %}" class="flex-shrink-0">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.path }}">
+    <button type="submit" class="text-forest/40 hover:text-rose-500 transition-colors" title="{% trans 'Von der Merkliste entfernen' %}">
+        <i data-lucide="bookmark-x" class="w-4 h-4"></i>
+        <span class="sr-only">{% trans "Von der Merkliste entfernen" %}</span>
+    </button>
+</form>

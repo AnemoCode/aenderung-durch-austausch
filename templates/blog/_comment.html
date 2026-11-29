@@ -1,7 +1,7 @@
 {% load i18n %}
 {# One comment in the topic page. Expects `comment` from Comment.objects.for_display(). #}
-<div id="kommentar-{{ comment.pk }}"
-     class="lilac-card px-6 py-5 mb-3 {% if comment.from_moderator %}border-l-4 !border-l-forest{% endif %}">
+<div id="kommentar-{{ comment.pk }}" data-quote-label="{{ comment.author.name }}"
+     class="lilac-card px-6 py-5 mb-3 scroll-mt-24 {% if comment.from_moderator %}border-l-4 !border-l-forest{% endif %}">
     <div class="flex flex-wrap items-center gap-2.5 mb-3">
         <div class="w-7 h-7 rounded-full bg-white/70 flex items-center justify-center text-forest font-bold text-xs flex-shrink-0">
             {{ comment.author.initials }}
@@ -46,16 +46,36 @@
             {% endif %}
         </div>
     </div>
-    <p class="font-serif text-base text-forest/85 leading-relaxed">{{ comment.body }}</p>
+    {% if comment.reference_part %}
+    <a href="#teil-{{ comment.reference_part_id }}" class="block mb-3 border-l-2 border-forest/30 pl-4 hover:border-forest transition-colors">
+        <span class="text-xs text-forest/60">{% trans "Bezug auf:" %} <em>{{ comment.reference_part.heading }}</em></span>
+        {% if comment.quoted_text %}<blockquote class="mt-1 font-serif italic text-sm text-forest/70">{{ comment.quoted_text }}</blockquote>{% endif %}
+    </a>
+    {% elif comment.reference_comment %}
+    {% if comment.reference_comment.deleted_at %}
+    <p class="mb-3 border-l-2 border-forest/20 pl-4 text-xs italic text-forest/50">{% trans "Kommentar wurde entfernt" %}</p>
+    {% else %}
+    <a href="#kommentar-{{ comment.reference_comment_id }}" class="block mb-3 border-l-2 border-forest/30 pl-4 hover:border-forest transition-colors">
+        <span class="text-xs text-forest/60">{% trans "Antwort auf" %} <em>{{ comment.reference_comment.author.name }}</em></span>
+        {% if comment.quoted_text %}<blockquote class="mt-1 font-serif italic text-sm text-forest/70">{{ comment.quoted_text }}</blockquote>{% endif %}
+    </a>
+    {% endif %}
+    {% endif %}
+    <p data-quote-source class="font-serif text-base text-forest/85 leading-relaxed">{{ comment.body }}</p>
 
-    <div class="mt-3">
+    <div class="mt-3 flex items-center gap-4">
         {% if request.user.is_authenticated %}
-        <button type="button" data-comment-like
+        <button type="button" data-toggle-like
                 data-url="{% url 'blog:comment_like_toggle' topic.slug comment.pk %}"
                 aria-pressed="{{ comment.user_liked|yesno:'true,false' }}"
                 class="inline-flex items-center gap-1.5 text-xs transition-colors hover:text-rose-600 {% if comment.user_liked %}text-rose-600{% else %}text-forest/50{% endif %}">
             <i data-lucide="heart" class="w-3.5 h-3.5"></i>
             <span data-count>{{ comment.likes_count }}</span>
+        </button>
+        {% include 'blog/_bookmark_button.html' with kind='comment' pk=comment.pk bookmarked=comment.user_bookmarked %}
+        <button type="button" data-quote data-field="reference_comment" data-pk="{{ comment.pk }}"
+                class="inline-flex items-center gap-1.5 text-xs text-forest/50 hover:text-forest transition-colors">
+            <i data-lucide="quote" class="w-3.5 h-3.5"></i>{% trans "Zitieren" %}
         </button>
         {% else %}
         <span class="inline-flex items-center gap-1.5 text-xs text-forest/50">

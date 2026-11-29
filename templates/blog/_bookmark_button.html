@@ -1,0 +1,10 @@
+{% load i18n %}
+{# Bookmark toggle for signed-in users. Expects `kind` (topic, part or comment), `pk` and `bookmarked`. #}
+<button type="button" data-bookmark
+        data-url="{% url 'blog:bookmark_toggle' kind pk %}"
+        aria-pressed="{{ bookmarked|yesno:'true,false' }}"
+        title="{% trans 'Merken' %}"
+        class="inline-flex items-center gap-1.5 text-xs transition-colors hover:text-forest {% if bookmarked %}text-forest{% else %}text-forest/50{% endif %}">
+    <i data-lucide="bookmark" class="w-3.5 h-3.5 {% if bookmarked %}fill-current{% endif %}"></i>
+    <span class="sr-only">{% trans "Merken" %}</span>
+</button>

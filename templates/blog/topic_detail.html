@@ -50,7 +50,7 @@
 
     {# ─── Topic parts ───────────────────────────────────────────────── #}
     {% for part in parts %}
-    <section class="mb-12">
+    <section id="teil-{{ part.pk }}" data-quote-label="{{ part.heading }}" class="mb-12 scroll-mt-24">
         <div class="flex items-start justify-between gap-4 mb-5">
             <h2 class="font-display text-2xl md:text-3xl text-forest tracking-tight leading-[1.15]">
                 {{ part.heading }}
@@ -63,7 +63,7 @@
             </a>
             {% endif %}
         </div>
-        <div class="font-serif text-lg md:text-xl leading-[1.75] text-forest/85 rich-text">{{ part.body|safe }}</div>
+        <div data-quote-source class="font-serif text-lg md:text-xl leading-[1.75] text-forest/85 rich-text">{{ part.body|safe }}</div>
         {% if part.tags.all %}
         <div class="flex flex-wrap gap-1.5 mt-5">
             {% for tag in part.tags.all %}
@@ -74,6 +74,27 @@
             {% endfor %}
         </div>
         {% endif %}
+        <div class="flex items-center gap-4 mt-5">
+            {% if request.user.is_authenticated %}
+            <button type="button" data-toggle-like
+                    data-url="{% url 'blog:part_like_toggle' topic.slug part.pk %}"
+                    aria-pressed="{{ part.user_liked|yesno:'true,false' }}"
+                    title="{% trans 'Gefällt mir' %}"
+                    class="inline-flex items-center gap-1.5 text-xs transition-colors hover:text-rose-600 {% if part.user_liked %}text-rose-600{% else %}text-forest/50{% endif %}">
+                <i data-lucide="heart" class="w-3.5 h-3.5"></i>
+                <span data-count>{{ part.likes_count }}</span>
+            </button>
+            {% include 'blog/_bookmark_button.html' with kind='part' pk=part.pk bookmarked=part.user_bookmarked %}
+            <button type="button" data-quote data-field="reference_part" data-pk="{{ part.pk }}"
+                    class="inline-flex items-center gap-1.5 text-xs text-forest/50 hover:text-forest transition-colors">
+                <i data-lucide="quote" class="w-3.5 h-3.5"></i>{% trans "Zitieren" %}
+            </button>
+            {% else %}
+            <span class="inline-flex items-center gap-1.5 text-xs text-forest/50">
+                <i data-lucide="heart" class="w-3.5 h-3.5"></i>{{ part.likes_count }}
+            </span>
+            {% endif %}
+        </div>
     </section>
     {% empty %}
     <div class="font-serif text-lg md:text-xl leading-[1.75] text-forest/60 italic mb-12">
@@ -101,6 +122,10 @@
             <span>{{ topic.likes_count }}</span>
             <span>{% trans "Gefällt mir" %}</span>
         </span>
+        {% endif %}
+
+        {% if request.user.is_authenticated %}
+        {% include 'blog/_bookmark_button.html' with kind='topic' pk=topic.pk bookmarked=user_bookmarked %}
         {% endif %}
 
         <span class="flex items-center gap-1.5 text-sm text-forest/50">
@@ -139,8 +164,29 @@
         <h3 class="font-display text-xl text-forest tracking-tight mb-4">
             {% trans "Kommentar schreiben" %}
         </h3>
-        <form method="post" action="">
+        <form method="post" action="#kommentar-form" id="kommentar-form" x-data="quoteForm" @quote.window="set($event.detail)">
             {% csrf_token %}
+            {{ comment_form.reference_part }}
+            {{ comment_form.reference_comment }}
+            {{ comment_form.quoted_text }}
+            {% for e in comment_form.non_field_errors %}
+            <p class="mb-3 text-xs text-rose-500">{{ e }}</p>
+            {% endfor %}
+            {% for field in comment_form.hidden_fields %}{% for e in field.errors %}
+            <p class="mb-3 text-xs text-rose-500">{{ e }}</p>
+            {% endfor %}{% endfor %}
+
+            {# Preview of what this comment refers to. Filled by the "Zitieren" buttons. #}
+            <div x-show="label" x-cloak class="mb-4 border-l-2 border-forest/30 pl-4">
+                <div class="flex items-center justify-between gap-3">
+                    <p class="text-xs text-forest/60" x-text="label"></p>
+                    <button type="button" @click="clear()" class="text-xs text-forest/50 hover:text-rose-500 transition-colors">
+                        {% trans "Entfernen" %}
+                    </button>
+                </div>
+                <p x-show="text" x-text="text" class="mt-1 font-serif italic text-sm text-forest/70 line-clamp-3"></p>
+            </div>
+
             <div class="mb-4">
                 <textarea
                     name="{{ comment_form.body.html_name }}"
@@ -148,7 +194,7 @@
                     rows="3"
                     placeholder="{% trans "Schreibe einen Kommentar…" %}"
                     class="lilac-input w-full px-4 py-3 text-sm font-serif resize-none
-                           {% if comment_form.body.errors %}!border-rose-400 !bg-rose-50{% endif %}"></textarea>
+                           {% if comment_form.body.errors %}!border-rose-400 !bg-rose-50{% endif %}">{{ comment_form.body.value|default_if_none:'' }}</textarea>
                 {% for e in comment_form.body.errors %}
                 <p class="mt-1 text-xs text-rose-500">{{ e }}</p>
                 {% endfor %}
@@ -235,20 +281,96 @@
     });
 })();
 
-// Comment likes: one handler for every button with data-comment-like.
-document.querySelectorAll('[data-comment-like]').forEach(function (btn) {
+function postToggle(url) {
+    const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+    return fetch(url, {
+        method: 'POST',
+        headers: { 'X-CSRFToken': csrfToken, 'Accept': 'application/json' },
+    }).then(function (res) { return res.ok ? res.json() : null; });
+}
+
+// Likes on parts and comments: one handler for every button with data-toggle-like.
+document.querySelectorAll('[data-toggle-like]').forEach(function (btn) {
     btn.addEventListener('click', async function () {
-        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
-        const res = await fetch(btn.dataset.url, {
-            method: 'POST',
-            headers: { 'X-CSRFToken': csrfToken, 'Accept': 'application/json' },
-        });
-        if (!res.ok) return;
-        const data = await res.json();
+        const data = await postToggle(btn.dataset.url);
+        if (!data) return;
         btn.querySelector('[data-count]').textContent = data.count;
         btn.classList.toggle('text-rose-600', data.liked);
         btn.classList.toggle('text-forest/50', !data.liked);
         btn.setAttribute('aria-pressed', data.liked);
+    });
+});
+
+document.querySelectorAll('[data-bookmark]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+        const data = await postToggle(btn.dataset.url);
+        if (!data) return;
+        btn.classList.toggle('text-forest', data.bookmarked);
+        btn.classList.toggle('text-forest/50', !data.bookmarked);
+        btn.querySelector('svg').classList.toggle('fill-current', data.bookmarked);
+        btn.setAttribute('aria-pressed', data.bookmarked);
+    });
+});
+
+// "Zitieren": take the selected text if it lies inside the quoted part or
+// comment. The selection is read on pointerdown, because some browsers clear
+// it before the click event fires.
+const QUOTE_MAX = 500;
+document.querySelectorAll('[data-quote]').forEach(function (btn) {
+    const scope = btn.closest('[data-quote-label]');
+    const source = scope.querySelector('[data-quote-source]');
+    let selected = '';
+    btn.addEventListener('pointerdown', function () {
+        const sel = window.getSelection();
+        const inside = sel.rangeCount && source.contains(sel.getRangeAt(0).commonAncestorContainer);
+        selected = inside ? sel.toString().trim().slice(0, QUOTE_MAX) : '';
+    });
+    btn.addEventListener('click', function () {
+        window.dispatchEvent(new CustomEvent('quote', { detail: {
+            field: btn.dataset.field, pk: btn.dataset.pk, text: selected,
+        } }));
+        selected = '';
+    });
+});
+
+document.addEventListener('alpine:init', function () {
+    Alpine.data('quoteForm', function () {
+        return {
+            label: '',
+            text: '',
+            init() {
+                // $el changes with the element that calls a method, so keep the form.
+                this.form = this.$el;
+                // After a failed submit the hidden fields keep their values.
+                const field = this.form.reference_part.value ? 'reference_part'
+                    : this.form.reference_comment.value ? 'reference_comment' : null;
+                if (field) this.show(field, this.form[field].value, this.form.quoted_text.value);
+            },
+            set(detail) {
+                this.clear();
+                this.form[detail.field].value = detail.pk;
+                this.form.quoted_text.value = detail.text;
+                this.show(detail.field, detail.pk, detail.text);
+                this.form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                this.form.querySelector('textarea').focus({ preventScroll: true });
+            },
+            show(field, pk, text) {
+                const anchor = field === 'reference_part' ? 'teil-' : 'kommentar-';
+                const target = document.getElementById(anchor + pk);
+                const name = target ? target.dataset.quoteLabel : '';
+                this.label = field === 'reference_part'
+                    ? '{{ _("Bezug auf:")|escapejs }} ' + name
+                    : '{{ _("Antwort auf")|escapejs }} ' + name;
+                this.text = text;
+            },
+            clear() {
+                this.form.reference_part.value = '';
+                this.form.reference_comment.value = '';
+                this.form.quoted_text.value = '';
+                this.label = '';
+                this.text = '';
+            },
+        };
     });
 });
 </script>

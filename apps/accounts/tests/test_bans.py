@@ -10,7 +10,7 @@ from django.utils import timezone
 from apps.accounts.middleware import BAN_SESSION_KEY
 from apps.accounts.models import UserBan
 from apps.blog.apps import _create_moderator_group
-from apps.blog.models import Comment, Topic
+from apps.blog.models import Comment, Topic, TopicPart
 
 User = get_user_model()
 
@@ -138,6 +138,17 @@ class BannedWritesTests(BanFixtures, TestCase):
         url = reverse('blog:comment_like_toggle', kwargs={'slug': self.topic.slug, 'pk': c.pk})
         self.assertEqual(self.client.post(url).status_code, 403)
         self.assertFalse(c.likes.exists())
+
+    def test_part_like_is_forbidden(self):
+        part = TopicPart.objects.create(topic=self.topic, author=self.user, heading='H', body='b')
+        url = reverse('blog:part_like_toggle', kwargs={'slug': self.topic.slug, 'pk': part.pk})
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.assertFalse(part.likes.exists())
+
+    def test_bookmark_is_forbidden(self):
+        url = reverse('blog:bookmark_toggle', kwargs={'kind': 'topic', 'pk': self.topic.pk})
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.assertFalse(self.user.bookmarks.exists())
 
 
 class ModeratorGroupBanPermissionTests(TestCase):
