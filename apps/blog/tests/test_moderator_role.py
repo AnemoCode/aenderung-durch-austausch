@@ -94,8 +94,8 @@ class ModeratorCommentTests(TestCase):
     def test_moderator_can_add_comment(self):
         self.client.force_login(self.moderator)
         res = self.client.post(self.detail_url, {'body': 'Moderator Kommentar'})
-        self.assertRedirects(res, self.detail_url)
-        self.assertTrue(Comment.objects.filter(body='Moderator Kommentar').exists())
+        comment = Comment.objects.get(body='Moderator Kommentar')
+        self.assertRedirects(res, f'{self.detail_url}#kommentar-{comment.pk}')
 
     def test_moderator_can_delete_comment(self):
         self.client.force_login(self.moderator)

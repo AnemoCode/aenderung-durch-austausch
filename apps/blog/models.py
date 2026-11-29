@@ -58,6 +58,19 @@ class Topic(models.Model):
         super().save(*args, **kwargs)
 
 
+class TopicPartQuerySet(models.QuerySet):
+    def for_display(self, user=None):
+        """Parts with their like count and, for a signed-in user, whether they
+        liked or bookmarked each one. One query for any number of parts."""
+        qs = self.prefetch_related('tags').annotate(likes_count=Count('likes', distinct=True))
+        if user is not None and user.is_authenticated:
+            qs = qs.annotate(
+                user_liked=Exists(TopicPartLike.objects.filter(part=OuterRef('pk'), user=user)),
+                user_bookmarked=Exists(Bookmark.objects.filter(part=OuterRef('pk'), user=user)),
+            )
+        return qs
+
+
 class TopicPart(models.Model):
     topic = models.ForeignKey(
         Topic,
@@ -83,11 +96,14 @@ class TopicPart(models.Model):
         verbose_name = _('Thementeil')
         verbose_name_plural = _('Thementeile')
 
+    objects = TopicPartQuerySet.as_manager()
+
     def __str__(self):
         return f'{self.topic.title} — {self.heading}'
 
 
 COMMENT_SORTS = ('top', 'new')
+QUOTE_MAX_LENGTH = 500
 
 
 class CommentQuerySet(models.QuerySet):
@@ -108,7 +124,7 @@ class CommentQuerySet(models.QuerySet):
         )
         qs = (
             self.visible()
-            .select_related('author')
+            .select_related('author', 'reference_part', 'reference_comment__author')
             .annotate(
                 likes_count=Count('likes', distinct=True),
                 from_moderator=ExpressionWrapper(
@@ -121,7 +137,10 @@ class CommentQuerySet(models.QuerySet):
             qs = qs.annotate(
                 user_liked=Exists(
                     CommentLike.objects.filter(comment=OuterRef('pk'), user=user)
-                )
+                ),
+                user_bookmarked=Exists(
+                    Bookmark.objects.filter(comment=OuterRef('pk'), user=user)
+                ),
             )
         if sort == 'new':
             return qs.order_by('-is_pinned', '-created_at')
@@ -160,6 +179,26 @@ class Comment(models.Model):
         related_name='comments_pinned',
         verbose_name=_('Angepinnt von'),
     )
+    # A comment can quote either a topic part or another comment, never both.
+    reference_part = models.ForeignKey(
+        TopicPart,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='quoting_comments',
+        verbose_name=_('Bezug auf Thementeil'),
+    )
+    reference_comment = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='replies',
+        verbose_name=_('Antwort auf Kommentar'),
+    )
+    quoted_text = models.CharField(
+        max_length=QUOTE_MAX_LENGTH, blank=True, verbose_name=_('Zitierter Text'),
+    )
 
     objects = CommentQuerySet.as_manager()
 
@@ -168,6 +207,12 @@ class Comment(models.Model):
         verbose_name = _('Kommentar')
         verbose_name_plural = _('Kommentare')
         permissions = [('pin_comment', _('Kann Kommentare anpinnen'))]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(reference_part__isnull=True) | Q(reference_comment__isnull=True),
+                name='comment_at_most_one_reference',
+            ),
+        ]
 
     def __str__(self):
         return f'{self.author.name} → {self.topic.title}'
@@ -235,3 +280,82 @@ class Like(models.Model):
 
     def __str__(self):
         return f'{self.user.name} → {self.topic.title}'
+
+
+class TopicPartLike(models.Model):
+    part = models.ForeignKey(
+        TopicPart,
+        on_delete=models.CASCADE,
+        related_name='likes',
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='topic_part_likes',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['part', 'user'], name='unique_topic_part_like'),
+        ]
+        verbose_name = _('Gefällt mir (Thementeil)')
+        verbose_name_plural = _('Gefällt mir (Thementeile)')
+
+    def __str__(self):
+        return f'{self.user.name} → {self.part_id}'
+
+
+BOOKMARK_KINDS = ('topic', 'part', 'comment')
+
+
+class Bookmark(models.Model):
+    """Something a user saved to their private list. Exactly one of the three
+    targets is set. Nobody but the user ever sees these."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='bookmarks',
+    )
+    topic = models.ForeignKey(
+        Topic, on_delete=models.CASCADE, null=True, blank=True, related_name='bookmarks',
+    )
+    part = models.ForeignKey(
+        TopicPart, on_delete=models.CASCADE, null=True, blank=True, related_name='bookmarks',
+    )
+    comment = models.ForeignKey(
+        Comment, on_delete=models.CASCADE, null=True, blank=True, related_name='bookmarks',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(topic__isnull=False, part__isnull=True, comment__isnull=True)
+                    | Q(topic__isnull=True, part__isnull=False, comment__isnull=True)
+                    | Q(topic__isnull=True, part__isnull=True, comment__isnull=False)
+                ),
+                name='bookmark_exactly_one_target',
+            ),
+            models.UniqueConstraint(
+                fields=['user', 'topic'], condition=Q(topic__isnull=False),
+                name='unique_bookmark_topic',
+            ),
+            models.UniqueConstraint(
+                fields=['user', 'part'], condition=Q(part__isnull=False),
+                name='unique_bookmark_part',
+            ),
+            models.UniqueConstraint(
+                fields=['user', 'comment'], condition=Q(comment__isnull=False),
+                name='unique_bookmark_comment',
+            ),
+        ]
+        verbose_name = _('Merkliste-Eintrag')
+        verbose_name_plural = _('Merkliste')
+
+    def __str__(self):
+        kind = next(k for k in BOOKMARK_KINDS if getattr(self, f'{k}_id'))
+        return f'{self.user.name} → {kind} {getattr(self, f"{kind}_id")}'

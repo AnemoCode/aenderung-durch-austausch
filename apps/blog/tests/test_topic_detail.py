@@ -51,8 +51,8 @@ class TopicDetailViewTests(TestCase):
     def test_authenticated_post_valid_comment_saves(self):
         self.client.force_login(self.user)
         response = self.client.post(self.url, {'body': 'Great post!'})
-        self.assertRedirects(response, self.url)
-        self.assertTrue(Comment.objects.filter(body='Great post!', author=self.user).exists())
+        comment = Comment.objects.get(body='Great post!', author=self.user)
+        self.assertRedirects(response, f'{self.url}#kommentar-{comment.pk}')
 
     def test_post_invalid_comment_rerenders_form(self):
         self.client.force_login(self.user)

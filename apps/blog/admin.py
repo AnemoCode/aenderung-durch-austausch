@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.utils.translation import gettext_lazy as _
 
-from .models import Comment, CommentLike, Like, Topic, TopicPart
+from .models import Comment, CommentLike, Like, Topic, TopicPart, TopicPartLike
 
 
 class TopicPartInline(admin.StackedInline):
@@ -65,6 +65,12 @@ class CommentAdmin(admin.ModelAdmin):
 @admin.register(CommentLike)
 class CommentLikeAdmin(admin.ModelAdmin):
     list_display = ['user', 'comment', 'created_at']
+    ordering = ['-created_at']
+
+
+@admin.register(TopicPartLike)
+class TopicPartLikeAdmin(admin.ModelAdmin):
+    list_display = ['user', 'part', 'created_at']
     ordering = ['-created_at']
 
 

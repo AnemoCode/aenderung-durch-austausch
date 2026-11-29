@@ -1,15 +1,22 @@
+from django.contrib.auth import get_user_model
 from django.test import TestCase
 
 from apps.blog.forms import CommentForm, TopicPartCreateForm, TopicPartEditForm
+from apps.blog.models import Topic
 
 
 class CommentFormTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        author = get_user_model().objects.create_user(email='a@x.de', name='A', password='pw')
+        cls.topic = Topic.objects.create(title='Thema', author=author, is_published=True)
+
     def test_valid_comment_form(self):
-        form = CommentForm(data={'body': 'A valid comment'})
+        form = CommentForm(data={'body': 'A valid comment'}, topic=self.topic)
         self.assertTrue(form.is_valid())
 
     def test_empty_body_invalid(self):
-        form = CommentForm(data={'body': ''})
+        form = CommentForm(data={'body': ''}, topic=self.topic)
         self.assertFalse(form.is_valid())
 
 

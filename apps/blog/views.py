@@ -2,9 +2,10 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.db import transaction
 from django.db.models import Count, Q
-from django.http import HttpResponseForbidden, JsonResponse
+from django.http import Http404, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import (
     DetailView,
@@ -17,7 +18,17 @@ from django.views.generic import (
 from taggit.models import Tag
 
 from .forms import CommentForm, TopicPartCreateForm, TopicPartEditForm
-from .models import COMMENT_SORTS, Comment, CommentLike, Like, Topic, TopicPart
+from .models import (
+    BOOKMARK_KINDS,
+    COMMENT_SORTS,
+    Bookmark,
+    Comment,
+    CommentLike,
+    Like,
+    Topic,
+    TopicPart,
+    TopicPartLike,
+)
 
 
 def _is_banned(user):
@@ -109,7 +120,7 @@ class TopicDetailView(DetailView):
         return (
             Topic.objects.filter(is_published=True)
             .select_related("author")
-            .prefetch_related("tags", "parts__tags")
+            .prefetch_related("tags")
             .annotate(
                 likes_count=Count("likes", distinct=True),
                 comments_count=Count(
@@ -123,18 +134,21 @@ class TopicDetailView(DetailView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["active_nav"] = "index"
-        ctx["parts"] = self.object.parts.all()
+        user = self.request.user
+        ctx["parts"] = TopicPart.objects.filter(topic=self.object).for_display(user)
         ctx["comment_sort"] = self._comment_sort()
         ctx["comments"] = Comment.objects.filter(topic=self.object).for_display(
-            user=self.request.user, sort=ctx["comment_sort"]
+            user=user, sort=ctx["comment_sort"]
         )
-        ctx["comment_form"] = CommentForm()
-        if self.request.user.is_authenticated:
-            ctx["user_liked"] = Like.objects.filter(
-                topic=self.object, user=self.request.user
+        ctx.setdefault("comment_form", CommentForm(topic=self.object))
+        if user.is_authenticated:
+            ctx["user_liked"] = Like.objects.filter(topic=self.object, user=user).exists()
+            ctx["user_bookmarked"] = Bookmark.objects.filter(
+                topic=self.object, user=user
             ).exists()
         else:
             ctx["user_liked"] = False
+            ctx["user_bookmarked"] = False
         return ctx
 
     def _comment_sort(self):
@@ -147,17 +161,15 @@ class TopicDetailView(DetailView):
         if _is_banned(request.user):
             return HttpResponseForbidden()
         self.object = self.get_object()
-        form = CommentForm(request.POST)
+        form = CommentForm(request.POST, topic=self.object)
         if form.is_valid():
             comment = form.save(commit=False)
             comment.topic = self.object
             comment.author = request.user
             comment.save()
             messages.success(request, _("Kommentar hinzugefügt."))
-            return redirect(self.object.get_absolute_url())
-        ctx = self.get_context_data()
-        ctx["comment_form"] = form
-        return self.render_to_response(ctx)
+            return redirect(f"{self.object.get_absolute_url()}#kommentar-{comment.pk}")
+        return self.render_to_response(self.get_context_data(comment_form=form))
 
 
 class PostDetailRedirectView(RedirectView):
@@ -362,3 +374,66 @@ def comment_like_toggle(request, slug, pk):
     if not created:
         like.delete()
     return JsonResponse({"liked": created, "count": comment.likes.count()})
+
+
+def part_like_toggle(request, slug, pk):
+    if (error := _like_guard(request)) is not None:
+        return error
+    part = get_object_or_404(TopicPart, pk=pk, topic__slug=slug, topic__is_published=True)
+    like, created = TopicPartLike.objects.get_or_create(part=part, user=request.user)
+    if not created:
+        like.delete()
+    return JsonResponse({"liked": created, "count": part.likes.count()})
+
+
+def _bookmark_target(kind, pk):
+    """The published object a new bookmark of this kind may point to, or 404."""
+    querysets = {
+        "topic": Topic.objects.filter(is_published=True),
+        "part": TopicPart.objects.filter(topic__is_published=True),
+        "comment": Comment.objects.visible().filter(topic__is_published=True),
+    }
+    return get_object_or_404(querysets[kind], pk=pk)
+
+
+def bookmark_toggle(request, kind, pk):
+    """Adds or removes a bookmark. Answers with JSON, or redirects to `next`
+    when the bookmark list page sends a plain form.
+
+    Removing works even when the target was deleted or unpublished since,
+    so nobody gets stuck with an entry they can't get rid of.
+    """
+    if (error := _like_guard(request)) is not None:
+        return error
+    if kind not in BOOKMARK_KINDS:
+        raise Http404
+    removed, _ = Bookmark.objects.filter(user=request.user, **{f"{kind}_id": pk}).delete()
+    if not removed:
+        Bookmark.objects.get_or_create(user=request.user, **{kind: _bookmark_target(kind, pk)})
+    next_url = request.POST.get("next")
+    if next_url and url_has_allowed_host_and_scheme(
+        next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return redirect(next_url)
+    return JsonResponse({"bookmarked": not removed})
+
+
+class BookmarkListView(LoginRequiredMixin, TemplateView):
+    """The signed-in user's own bookmarks, grouped by kind. Bookmarks on
+    content that was unpublished since are left out, because their links
+    would 404."""
+
+    template_name = "blog/bookmarks.html"
+    login_url = reverse_lazy("accounts:login")
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        mine = Bookmark.objects.filter(user=self.request.user)
+        ctx["topic_bookmarks"] = mine.filter(topic__is_published=True).select_related("topic")
+        ctx["part_bookmarks"] = mine.filter(part__topic__is_published=True).select_related(
+            "part__topic"
+        )
+        ctx["comment_bookmarks"] = mine.filter(
+            comment__topic__is_published=True
+        ).select_related("comment__author", "comment__topic")
+        return ctx

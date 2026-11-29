@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% load i18n %}
+
+{% block content %}
+
+<div class="max-w-3xl mx-auto">
+
+    <div class="meta-label text-forest/50 mb-4">{% trans "Mein Konto" %}</div>
+    <h1 class="font-display text-4xl md:text-5xl text-forest tracking-tight leading-[1.05] mb-3">
+        {% trans "Merkliste" %}
+    </h1>
+    <p class="font-serif text-base text-forest/65 leading-relaxed mb-10 max-w-xl">
+        {% trans "Was du dir gemerkt hast. Nur du siehst diese Liste." %}
+    </p>
+
+    {% if not topic_bookmarks and not part_bookmarks and not comment_bookmarks %}
+    <div class="lilac-card p-6 md:p-7 font-serif text-base text-forest/60">
+        {% trans "Noch nichts gemerkt. Mit dem Lesezeichen-Symbol an Themen, Thementeilen und Kommentaren landet etwas hier." %}
+    </div>
+    {% endif %}
+
+    {% if topic_bookmarks %}
+    <section class="mb-10">
+        <h2 class="meta-label text-forest/50 mb-4">{% trans "Themen" %}</h2>
+        {% for bookmark in topic_bookmarks %}
+        <div class="lilac-card px-6 py-4 mb-3 flex items-center justify-between gap-4">
+            <a href="{{ bookmark.topic.get_absolute_url }}" class="font-display text-lg text-forest hover:underline">{{ bookmark.topic.title }}</a>
+            {% include 'blog/_bookmark_remove.html' with kind='topic' pk=bookmark.topic_id %}
+        </div>
+        {% endfor %}
+    </section>
+    {% endif %}
+
+    {% if part_bookmarks %}
+    <section class="mb-10">
+        <h2 class="meta-label text-forest/50 mb-4">{% trans "Thementeile" %}</h2>
+        {% for bookmark in part_bookmarks %}
+        <div class="lilac-card px-6 py-4 mb-3 flex items-center justify-between gap-4">
+            <div class="min-w-0">
+                <a href="{{ bookmark.part.topic.get_absolute_url }}#teil-{{ bookmark.part_id }}" class="font-display text-lg text-forest hover:underline">{{ bookmark.part.heading }}</a>
+                <p class="text-xs text-forest/50 mt-1">{{ bookmark.part.topic.title }}</p>
+            </div>
+            {% include 'blog/_bookmark_remove.html' with kind='part' pk=bookmark.part_id %}
+        </div>
+        {% endfor %}
+    </section>
+    {% endif %}
+
+    {% if comment_bookmarks %}
+    <section class="mb-10">
+        <h2 class="meta-label text-forest/50 mb-4">{% trans "Kommentare" %}</h2>
+        {% for bookmark in comment_bookmarks %}
+        <div class="lilac-card px-6 py-4 mb-3 flex items-center justify-between gap-4">
+            <div class="min-w-0">
+                {% if bookmark.comment.deleted_at %}
+                <a href="{{ bookmark.comment.topic.get_absolute_url }}" class="font-serif italic text-base text-forest/50 hover:underline">{% trans "Kommentar wurde entfernt" %}</a>
+                {% else %}
+                <a href="{{ bookmark.comment.topic.get_absolute_url }}#kommentar-{{ bookmark.comment_id }}" class="font-serif text-base text-forest/85 hover:underline line-clamp-2">{{ bookmark.comment.body }}</a>
+                <p class="text-xs text-forest/50 mt-1">{{ bookmark.comment.author.name }} · {{ bookmark.comment.topic.title }}</p>
+                {% endif %}
+            </div>
+            {% include 'blog/_bookmark_remove.html' with kind='comment' pk=bookmark.comment_id %}
+        </div>
+        {% endfor %}
+    </section>
+    {% endif %}
+</div>
+
+{% endblock %}

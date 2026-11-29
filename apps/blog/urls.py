@@ -25,5 +25,11 @@ urlpatterns = [
         views.comment_like_toggle,
         name="comment_like_toggle",
     ),
+    path(
+        "topics/<slug:slug>/parts/<int:pk>/like/",
+        views.part_like_toggle,
+        name="part_like_toggle",
+    ),
+    path("merken/<str:kind>/<int:pk>/", views.bookmark_toggle, name="bookmark_toggle"),
     path("posts/<int:pk>/", views.PostDetailRedirectView.as_view(), name="post_detail"),
 ]
