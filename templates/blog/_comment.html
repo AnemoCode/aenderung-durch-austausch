@@ -1,0 +1,66 @@
+{% load i18n %}
+{# One comment in the topic page. Expects `comment` from Comment.objects.for_display(). #}
+<div id="kommentar-{{ comment.pk }}"
+     class="lilac-card px-6 py-5 mb-3 {% if comment.from_moderator %}border-l-4 !border-l-forest{% endif %}">
+    <div class="flex flex-wrap items-center gap-2.5 mb-3">
+        <div class="w-7 h-7 rounded-full bg-white/70 flex items-center justify-center text-forest font-bold text-xs flex-shrink-0">
+            {{ comment.author.initials }}
+        </div>
+        <span class="text-sm font-medium text-forest/85">{{ comment.author.name }}</span>
+        {% if comment.from_moderator %}
+        <span class="meta-label text-[0.6rem] px-2 py-0.5 rounded-full bg-forest text-cream">{% trans "Moderation" %}</span>
+        {% endif %}
+        {% if comment.is_pinned %}
+        <span class="meta-label text-[0.6rem] px-2 py-0.5 rounded-full bg-wheat text-forest inline-flex items-center gap-1">
+            <i data-lucide="pin" class="w-3 h-3"></i>{% trans "Angepinnt" %}
+        </span>
+        {% endif %}
+        <span class="text-xs text-forest/30">·</span>
+        <span class="text-xs text-forest/45">{{ comment.created_at|date:"d. F Y" }}</span>
+
+        <div class="ml-auto flex items-center gap-3">
+            {% if perms.blog.pin_comment %}
+            <form method="post" action="{% url 'blog:comment_pin_toggle' topic.slug comment.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="text-forest/40 hover:text-forest transition-colors"
+                        title="{% if comment.is_pinned %}{% trans 'Loslösen' %}{% else %}{% trans 'Anpinnen' %}{% endif %}">
+                    <i data-lucide="{% if comment.is_pinned %}pin-off{% else %}pin{% endif %}" class="w-3.5 h-3.5"></i>
+                </button>
+            </form>
+            {% endif %}
+            {% if perms.accounts.add_userban and not comment.author.is_staff and comment.author != request.user %}
+            <a href="{% url 'moderation:dashboard' %}?user={{ comment.author.pk }}#sperren"
+               class="text-forest/40 hover:text-rose-500 transition-colors" title="{% trans 'Nutzer sperren' %}">
+                <i data-lucide="shield-off" class="w-3.5 h-3.5"></i>
+            </a>
+            {% endif %}
+            {% if perms.blog.delete_comment %}
+            <form method="post" action="{% url 'blog:comment_delete' topic.slug comment.pk %}">
+                {% csrf_token %}
+                <button type="submit"
+                        class="text-forest/40 hover:text-rose-500 transition-colors"
+                        title="{% trans 'Kommentar entfernen' %}">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+    <p class="font-serif text-base text-forest/85 leading-relaxed">{{ comment.body }}</p>
+
+    <div class="mt-3">
+        {% if request.user.is_authenticated %}
+        <button type="button" data-comment-like
+                data-url="{% url 'blog:comment_like_toggle' topic.slug comment.pk %}"
+                aria-pressed="{{ comment.user_liked|yesno:'true,false' }}"
+                class="inline-flex items-center gap-1.5 text-xs transition-colors hover:text-rose-600 {% if comment.user_liked %}text-rose-600{% else %}text-forest/50{% endif %}">
+            <i data-lucide="heart" class="w-3.5 h-3.5"></i>
+            <span data-count>{{ comment.likes_count }}</span>
+        </button>
+        {% else %}
+        <span class="inline-flex items-center gap-1.5 text-xs text-forest/50">
+            <i data-lucide="heart" class="w-3.5 h-3.5"></i>{{ comment.likes_count }}
+        </span>
+        {% endif %}
+    </div>
+</div>

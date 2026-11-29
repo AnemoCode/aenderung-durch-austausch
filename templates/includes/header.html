@@ -74,6 +74,13 @@
                             <i data-lucide="user-round" class="w-4 h-4 mr-3"></i>
                             {% trans "Mein Profil" %}
                         </a>
+                        {% if request.user.is_moderator %}
+                        <a href="{% url 'moderation:dashboard' %}"
+                           class="flex items-center w-full px-4 py-2 text-sm font-medium text-forest/70 hover:bg-white/60 hover:text-forest transition-colors">
+                            <i data-lucide="shield" class="w-4 h-4 mr-3"></i>
+                            {% trans "Moderation" %}
+                        </a>
+                        {% endif %}
                         <form method="post" action="{% url 'accounts:logout' %}">
                             {% csrf_token %}
                             <button type="submit"

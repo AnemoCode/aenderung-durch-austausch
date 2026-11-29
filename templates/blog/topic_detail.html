@@ -111,33 +111,22 @@
 </article>
 
 {# ─── Comments ────────────────────────────────────────────────────── #}
-<section class="max-w-3xl mx-auto mt-16">
+<section class="max-w-3xl mx-auto mt-16" id="kommentare">
     <div class="meta-label text-forest/50 mb-6">
         {% trans "Kommentare" %} · {{ topic.comments_count }}
     </div>
 
-    {% for comment in topic.comments.all %}
-    <div class="lilac-card px-6 py-5 mb-3">
-        <div class="flex items-center gap-2.5 mb-3">
-            <div class="w-7 h-7 rounded-full bg-white/70 flex items-center justify-center text-forest font-bold text-xs flex-shrink-0">
-                {{ comment.author.initials }}
-            </div>
-            <span class="text-sm font-medium text-forest/85">{{ comment.author.name }}</span>
-            <span class="text-xs text-forest/30">·</span>
-            <span class="text-xs text-forest/45">{{ comment.created_at|date:"d. F Y" }}</span>
-            {% if perms.blog.delete_comment %}
-            <form method="post" action="{% url 'blog:comment_delete' topic.slug comment.pk %}" class="ml-auto">
-                {% csrf_token %}
-                <button type="submit"
-                        class="flex items-center gap-1 text-xs text-forest/40 hover:text-rose-500 transition-colors"
-                        title="{% trans "Kommentar entfernen" %}">
-                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                </button>
-            </form>
-            {% endif %}
-        </div>
-        <p class="font-serif text-base text-forest/85 leading-relaxed">{{ comment.body }}</p>
+    {% if comments %}
+    <div class="flex items-center gap-4 mb-5 text-sm">
+        <a href="?sort=top#kommentare"
+           class="{% if comment_sort == 'top' %}text-forest font-semibold{% else %}text-forest/50 hover:text-forest{% endif %}">{% trans "Top" %}</a>
+        <a href="?sort=new#kommentare"
+           class="{% if comment_sort == 'new' %}text-forest font-semibold{% else %}text-forest/50 hover:text-forest{% endif %}">{% trans "Neueste" %}</a>
     </div>
+    {% endif %}
+
+    {% for comment in comments %}
+    {% include 'blog/_comment.html' %}
     {% empty %}
     <div class="font-serif italic text-base text-forest/50 mb-6">
         {% trans "Noch keine Kommentare. Sei der Erste!" %}
@@ -245,5 +234,22 @@
         applyState(data.liked, data.count);
     });
 })();
+
+// Comment likes: one handler for every button with data-comment-like.
+document.querySelectorAll('[data-comment-like]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+        const res = await fetch(btn.dataset.url, {
+            method: 'POST',
+            headers: { 'X-CSRFToken': csrfToken, 'Accept': 'application/json' },
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        btn.querySelector('[data-count]').textContent = data.count;
+        btn.classList.toggle('text-rose-600', data.liked);
+        btn.classList.toggle('text-forest/50', !data.liked);
+        btn.setAttribute('aria-pressed', data.liked);
+    });
+});
 </script>
 {% endblock %}

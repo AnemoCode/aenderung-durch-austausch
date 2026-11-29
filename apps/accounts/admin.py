@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.utils.translation import gettext_lazy as _
 
-from .models import User
+from .models import User, UserBan
 
 
 @admin.register(User)
@@ -33,3 +33,12 @@ class UserAdmin(BaseUserAdmin):
         if not request.user.is_superuser:
             readonly.extend(['groups', 'user_permissions'])
         return readonly
+
+
+@admin.register(UserBan)
+class UserBanAdmin(admin.ModelAdmin):
+    list_display = ['user', 'reason', 'starts_at', 'ends_at', 'lifted_at', 'banned_by']
+    list_filter = ['lifted_at']
+    search_fields = ['user__email', 'user__name', 'reason']
+    autocomplete_fields = ['user', 'banned_by', 'lifted_by']
+    ordering = ['-created_at']

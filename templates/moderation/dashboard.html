@@ -1,0 +1,109 @@
+{% extends 'base.html' %}
+{% load i18n %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto">
+    <h1 class="font-display text-4xl text-forest tracking-tight mb-10">{% trans "Moderation" %}</h1>
+
+    {# ─── Deleted comments ─────────────────────────────────────────── #}
+    <section class="mb-14">
+        <h2 class="meta-label text-forest/60 mb-4">{% trans "Zuletzt gelöschte Kommentare" %}</h2>
+        {% for comment in deleted_comments %}
+        <div class="lilac-card px-6 py-4 mb-3">
+            <div class="flex items-center gap-2 text-xs text-forest/55 mb-2">
+                <span class="font-medium text-forest/80">{{ comment.author.name }}</span>
+                <span>·</span>
+                <a href="{{ comment.topic.get_absolute_url }}" class="underline hover:text-forest">{{ comment.topic.title }}</a>
+                <span>·</span>
+                {% with when=comment.deleted_at|date:"d.m.Y H:i" by=comment.deleted_by.name|default:"?" %}
+                <span>{% blocktrans %}gelöscht {{ when }} von {{ by }}{% endblocktrans %}</span>
+                {% endwith %}
+                {% if perms.blog.delete_comment %}
+                <form method="post" action="{% url 'moderation:comment_restore' comment.pk %}" class="ml-auto">
+                    {% csrf_token %}
+                    <button type="submit" class="inline-flex items-center gap-1 text-forest/60 hover:text-forest">
+                        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>{% trans "Wiederherstellen" %}
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+            <p class="font-serif text-sm text-forest/80 line-clamp-3">{{ comment.body }}</p>
+        </div>
+        {% empty %}
+        <p class="font-serif italic text-forest/50">{% trans "Keine gelöschten Kommentare." %}</p>
+        {% endfor %}
+    </section>
+
+    {# ─── Bans ─────────────────────────────────────────────────────── #}
+    <section class="mb-14" id="sperren">
+        <h2 class="meta-label text-forest/60 mb-4">{% trans "Aktive Sperren" %}</h2>
+        {% for ban in active_bans %}
+        <div class="lilac-card px-6 py-4 mb-3 flex items-start gap-4">
+            <div class="flex-1">
+                <p class="text-sm font-medium text-forest">{{ ban.user.name }} <span class="text-forest/50 font-normal">{{ ban.user.email }}</span></p>
+                <p class="text-xs text-forest/55 mt-1">
+                    {% if ban.is_permanent %}{% trans "dauerhaft" %}{% else %}{% with end=ban.ends_at|date:"d.m.Y H:i" %}{% blocktrans %}bis {{ end }}{% endblocktrans %}{% endwith %}{% endif %}
+                    {% if ban.banned_by %}· {% blocktrans with name=ban.banned_by.name %}von {{ name }}{% endblocktrans %}{% endif %}
+                </p>
+                <p class="font-serif text-sm text-forest/80 mt-2">{{ ban.reason }}</p>
+            </div>
+            {% if perms.accounts.change_userban %}
+            <form method="post" action="{% url 'moderation:ban_lift' ban.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="text-xs text-forest/60 hover:text-forest inline-flex items-center gap-1">
+                    <i data-lucide="unlock" class="w-3.5 h-3.5"></i>{% trans "Aufheben" %}
+                </button>
+            </form>
+            {% endif %}
+        </div>
+        {% empty %}
+        <p class="font-serif italic text-forest/50 mb-3">{% trans "Niemand ist gesperrt." %}</p>
+        {% endfor %}
+
+        {% if perms.accounts.add_userban %}
+        <div class="lilac-card p-6 mt-6">
+            <h3 class="font-display text-xl text-forest tracking-tight mb-4">{% trans "Nutzer sperren" %}</h3>
+            <form method="post" action="{% url 'moderation:ban_create' %}" class="space-y-4">
+                {% csrf_token %}
+                {% for field in ban_form %}
+                <div>
+                    <label for="{{ field.id_for_label }}" class="block text-sm font-medium text-forest/80 mb-1">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.help_text %}<p class="mt-1 text-xs text-forest/50">{{ field.help_text }}</p>{% endif %}
+                    {% for e in field.errors %}<p class="mt-1 text-xs text-rose-500">{{ e }}</p>{% endfor %}
+                </div>
+                {% endfor %}
+                <button type="submit"
+                        class="bg-forest hover:bg-forest-700 text-cream px-6 py-2.5 rounded-md text-sm font-semibold transition-colors inline-flex items-center gap-2">
+                    <i data-lucide="shield-off" class="w-4 h-4"></i>{% trans "Sperren" %}
+                </button>
+            </form>
+        </div>
+        {% endif %}
+    </section>
+
+    {# ─── Recent actions ───────────────────────────────────────────── #}
+    <section>
+        <h2 class="meta-label text-forest/60 mb-4">{% trans "Letzte Moderationsaktionen" %}</h2>
+        <ul class="space-y-2">
+            {% for a in actions %}
+            <li class="text-sm text-forest/80">
+                <span class="text-xs text-forest/50 mr-2">{{ a.at|date:"d.m.Y H:i" }}</span>
+                <span class="font-medium">{{ a.actor.name|default:"?" }}</span>
+                {% if a.kind == 'deleted' %}
+                {% blocktrans with name=a.comment.author.name %}hat einen Kommentar von {{ name }} gelöscht{% endblocktrans %}
+                {% elif a.kind == 'pinned' %}
+                {% blocktrans with name=a.comment.author.name %}hat einen Kommentar von {{ name }} angepinnt{% endblocktrans %}
+                {% elif a.kind == 'banned' %}
+                {% blocktrans with name=a.ban.user.name %}hat {{ name }} gesperrt{% endblocktrans %}
+                {% else %}
+                {% blocktrans with name=a.ban.user.name %}hat die Sperre von {{ name }} aufgehoben{% endblocktrans %}
+                {% endif %}
+            </li>
+            {% empty %}
+            <li class="font-serif italic text-forest/50">{% trans "Noch keine Aktionen." %}</li>
+            {% endfor %}
+        </ul>
+    </section>
+</div>
+{% endblock %}
