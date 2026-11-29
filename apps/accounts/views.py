@@ -1,11 +1,42 @@
 from django.contrib import messages
 from django.contrib.auth import login, update_session_auth_hash
+from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
 from django.shortcuts import redirect, render
 from django.utils.translation import gettext as _
 
-from .forms import ProfileForm, RegistrationForm
+from .forms import EmailLoginForm, ProfileForm, RegistrationForm
+from .middleware import BAN_SESSION_KEY, send_to_banned_page
+from .models import UserBan
+
+
+class LoginView(auth_views.LoginView):
+    """Email login that turns banned users away before signing them in."""
+
+    template_name = 'accounts/login.html'
+    authentication_form = EmailLoginForm
+    redirect_authenticated_user = True
+
+    def form_valid(self, form):
+        ban = form.get_user().active_ban()
+        if ban is not None:
+            return send_to_banned_page(self.request, ban)
+        return super().form_valid(form)
+
+
+def banned(request):
+    """Tells a banned user why and until when. Without a current ban in the
+    session there is nothing to show, so we send them to the login page."""
+    ban = (
+        UserBan.objects.active()
+        .filter(pk=request.session.get(BAN_SESSION_KEY))
+        .first()
+    )
+    if ban is None:
+        request.session.pop(BAN_SESSION_KEY, None)
+        return redirect('accounts:login')
+    return render(request, 'accounts/banned.html', {'ban': ban})
 
 
 def register(request):

@@ -101,7 +101,9 @@ class ModeratorCommentTests(TestCase):
         self.client.force_login(self.moderator)
         res = self.client.post(self._delete_url())
         self.assertRedirects(res, self.detail_url)
-        self.assertFalse(Comment.objects.filter(pk=self.comment.pk).exists())
+        self.comment.refresh_from_db()
+        self.assertIsNotNone(self.comment.deleted_at)
+        self.assertEqual(self.comment.deleted_by, self.moderator)
 
     def test_regular_user_cannot_delete_comment(self):
         regular = User.objects.create_user(

@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% load i18n %}
+
+{% block content %}
+<section class="max-w-xl mx-auto lilac-card p-8 md:p-10">
+    <div class="flex items-center gap-3 mb-6">
+        <i data-lucide="shield-off" class="w-6 h-6 text-rose-500"></i>
+        <h1 class="font-display text-3xl text-forest tracking-tight">{% trans "Dein Konto ist gesperrt" %}</h1>
+    </div>
+
+    <p class="font-serif text-lg text-forest/85 leading-relaxed mb-6">
+        {% if ban.is_permanent %}
+        {% trans "Die Sperre gilt dauerhaft, bis das Moderationsteam sie aufhebt." %}
+        {% else %}
+        {% with end=ban.ends_at|date:"d. F Y, H:i" %}
+        {% blocktrans %}Die Sperre endet am {{ end }} Uhr. Danach kannst du dich wieder anmelden.{% endblocktrans %}
+        {% endwith %}
+        {% endif %}
+    </p>
+
+    <div class="meta-label text-forest/50 mb-2">{% trans "Grund" %}</div>
+    <p class="font-serif text-base text-forest/85 leading-relaxed whitespace-pre-line">{{ ban.reason }}</p>
+</section>
+{% endblock %}

@@ -15,5 +15,15 @@ urlpatterns = [
         views.CommentDeleteView.as_view(),
         name="comment_delete",
     ),
+    path(
+        "topics/<slug:slug>/comments/<int:pk>/pin/",
+        views.CommentPinToggleView.as_view(),
+        name="comment_pin_toggle",
+    ),
+    path(
+        "topics/<slug:slug>/comments/<int:pk>/like/",
+        views.comment_like_toggle,
+        name="comment_like_toggle",
+    ),
     path("posts/<int:pk>/", views.PostDetailRedirectView.as_view(), name="post_detail"),
 ]

@@ -1,8 +1,8 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.db import transaction
-from django.db.models import Count
-from django.http import JsonResponse
+from django.db.models import Count, Q
+from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.utils.translation import gettext_lazy as _
@@ -17,7 +17,12 @@ from django.views.generic import (
 from taggit.models import Tag
 
 from .forms import CommentForm, TopicPartCreateForm, TopicPartEditForm
-from .models import Comment, Like, Topic, TopicPart
+from .models import COMMENT_SORTS, Comment, CommentLike, Like, Topic, TopicPart
+
+
+def _is_banned(user):
+    """Second line of defence behind BanMiddleware, for every write a user makes."""
+    return user.is_authenticated and user.active_ban() is not None
 
 
 GROUP_CHOICES = ("topic", "author", "none")
@@ -104,10 +109,14 @@ class TopicDetailView(DetailView):
         return (
             Topic.objects.filter(is_published=True)
             .select_related("author")
-            .prefetch_related("tags", "parts__tags", "comments__author")
+            .prefetch_related("tags", "parts__tags")
             .annotate(
                 likes_count=Count("likes", distinct=True),
-                comments_count=Count("comments", distinct=True),
+                comments_count=Count(
+                    "comments",
+                    filter=Q(comments__deleted_at__isnull=True),
+                    distinct=True,
+                ),
             )
         )
 
@@ -115,6 +124,10 @@ class TopicDetailView(DetailView):
         ctx = super().get_context_data(**kwargs)
         ctx["active_nav"] = "index"
         ctx["parts"] = self.object.parts.all()
+        ctx["comment_sort"] = self._comment_sort()
+        ctx["comments"] = Comment.objects.filter(topic=self.object).for_display(
+            user=self.request.user, sort=ctx["comment_sort"]
+        )
         ctx["comment_form"] = CommentForm()
         if self.request.user.is_authenticated:
             ctx["user_liked"] = Like.objects.filter(
@@ -124,9 +137,15 @@ class TopicDetailView(DetailView):
             ctx["user_liked"] = False
         return ctx
 
+    def _comment_sort(self):
+        value = self.request.GET.get("sort", "top")
+        return value if value in COMMENT_SORTS else "top"
+
     def post(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
             return redirect(f"{reverse('accounts:login')}?next={request.path}")
+        if _is_banned(request.user):
+            return HttpResponseForbidden()
         self.object = self.get_object()
         form = CommentForm(request.POST)
         if form.is_valid():
@@ -282,8 +301,8 @@ class CommentDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
     raise_exception = False
 
     def post(self, request, slug, pk):
-        comment = get_object_or_404(Comment, pk=pk, topic__slug=slug)
-        comment.delete()
+        comment = get_object_or_404(Comment.objects.visible(), pk=pk, topic__slug=slug)
+        comment.soft_delete(by=request.user)
         messages.success(request, _("Kommentar entfernt."))
         return redirect("blog:topic_detail", slug=slug)
 
@@ -293,11 +312,34 @@ class CommentDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
         return redirect("blog:index")
 
 
-def topic_like_toggle(request, slug):
+class CommentPinToggleView(LoginRequiredMixin, PermissionRequiredMixin, View):
+    permission_required = "blog.pin_comment"
+    login_url = reverse_lazy("accounts:login")
+
+    def post(self, request, slug, pk):
+        comment = get_object_or_404(Comment.objects.visible(), pk=pk, topic__slug=slug)
+        comment.toggle_pin(by=request.user)
+        if comment.is_pinned:
+            messages.success(request, _("Kommentar angepinnt."))
+        else:
+            messages.success(request, _("Kommentar losgelöst."))
+        return redirect(f"{comment.topic.get_absolute_url()}#kommentar-{comment.pk}")
+
+
+def _like_guard(request):
+    """Shared checks for the JSON like endpoints. Returns an error response or None."""
     if request.method != "POST":
         return JsonResponse({"error": "Method not allowed"}, status=405)
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Authentication required"}, status=401)
+    if _is_banned(request.user):
+        return JsonResponse({"error": "Account banned"}, status=403)
+    return None
+
+
+def topic_like_toggle(request, slug):
+    if (error := _like_guard(request)) is not None:
+        return error
     topic = get_object_or_404(Topic, slug=slug, is_published=True)
     like, created = Like.objects.get_or_create(topic=topic, user=request.user)
     if not created:
@@ -308,3 +350,15 @@ def topic_like_toggle(request, slug):
             "count": topic.likes.count(),
         }
     )
+
+
+def comment_like_toggle(request, slug, pk):
+    if (error := _like_guard(request)) is not None:
+        return error
+    comment = get_object_or_404(
+        Comment.objects.visible(), pk=pk, topic__slug=slug, topic__is_published=True
+    )
+    like, created = CommentLike.objects.get_or_create(comment=comment, user=request.user)
+    if not created:
+        like.delete()
+    return JsonResponse({"liked": created, "count": comment.likes.count()})

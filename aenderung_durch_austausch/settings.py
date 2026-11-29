@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     'apps.blog',
     'apps.definitions',
     'apps.medienkompetenz',
+    'apps.moderation',
 ]
 
 AUTH_USER_MODEL = 'accounts.User'
@@ -73,6 +74,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'apps.accounts.middleware.BanMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
